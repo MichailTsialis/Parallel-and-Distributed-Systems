@@ -137,7 +137,7 @@ def crossover():
             md.append(f"| {v} | {p} | {n} | {b*1e3:.3f} | {d*1e3:.3f} | {d/b:.2f} |")
     ax.set_xscale("log"); ax.set_yscale("log"); ax.set_xlabel("points n (random subsets of k49 Y0)")
     ax.set_ylabel("repulsion time (ms)"); ax.grid(alpha=0.3, which="both"); ax.legend(fontsize=6)
-    ax.set_title("Direct O(n^2) vs Barnes-Hut (theta=0.5)", fontsize=9)
+    ax.set_title(r"Direct $O(n^2)$ vs Barnes-Hut ($\theta$=0.5)", fontsize=9)
     fig.tight_layout(); fig.savefig(os.path.join(FIG, "crossover.pdf")); fig.savefig(os.path.join(FIG, "crossover.png"), dpi=110)
     plt.close(fig)
     open(os.path.join(TAB, "crossover.md"), "w").write("\n".join(md) + "\n")
@@ -193,7 +193,7 @@ def report_tables(host):
     out = []
     for g in graphs:
         n, e = meta[g]
-        out.append(r"\multicolumn{9}{l}{\textbf{" + SHORT[g] + f"}} ($n$ = {n:,}, edges = {e:,})" + r"\\")
+        out.append(r"\multicolumn{10}{l}{\textbf{" + SHORT[g] + "}" + f" ($n$ = {n:,}, edges = {e:,})" + r"}\\")
         for v in VERS:
             p = "1" if v == "seq" else "2"
             k = (g, v, p, "dynamic")

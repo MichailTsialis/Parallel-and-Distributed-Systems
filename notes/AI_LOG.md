@@ -25,3 +25,16 @@ user directing. Entries below: what was generated, and what was wrong or had to 
   ignored. The second would have silently corrupted all OpenCilk speedups.
 - Tried to lower vm.mmap_rnd_bits with sudo to run ThreadSanitizer; blocked by the permission
   policy; left undone.
+
+## 2026-12-02 — Analysis, prediction, report, slides
+- Generated scripts/analyze.py, run_timings.sh, run_all.sh, diag.c, the prediction (committed
+  before the DBLP run, a5e7f70), prediction_vs_measurement.md, report.tex, slides.tex.
+- Wrong / fixed: the first timing batch was disturbed by host noise (recognized because it did not
+  reproduce; rerun with R=10). Generated LaTeX table rows had a misplaced brace in \multicolumn and
+  `\input` inside tabular broke \bottomrule (fixed with \@@input). The attraction prediction
+  for DBLP used the pessimistic (Amazon) cost per edge and missed by -44%; explained by measured
+  index locality, not changed afterwards.
+- Statements in the report to double-check (least certain): the hyperthreading explanations of
+  per-phase speedups (no hardware counters); the cache explanation of the cost per edge (index
+  distance is measured, misses are not); the compiler (not runtime) cause of OpenCilk's faster build
+  (measured by recompiling seq with clang, but which loop benefits is a guess).

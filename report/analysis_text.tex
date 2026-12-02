@@ -1,0 +1,40 @@
+\begin{table}[h]
+\centering\small
+\caption{Speedup per phase at $p=2$ vs seq (best version; for \emph{build} the best is OpenCilk, whose
+compiler alone makes the build 1.6$\times$ faster).}
+\label{tab:speedup}
+\begin{tabular}{lrrrrrrr}\toprule
+graph & $P$ & attraction & build & centers & walk & gradient & total\\\midrule
+\tab{report_speedup.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+\textbf{What limits each phase} (evidence: \texttt{notes/EXPERIMENTS.md}; ``measured'' = a
+diagnostic made for the purpose).
+\begin{itemize}
+\item \textbf{$P$.} Two regimes. k49 (weighted): 34{,}098 rows bisected, 16.4 steps on average,
+10.8\,M \texttt{exp()}: 90\,ms of compute, so a second hyperthread, which shares the floating-point unit,
+gains nothing (1.04). Unweighted graphs: no search at all; the cost is the symmetrization, one binary
+search in a far-away row per stored entry (38\,ns/entry on Amazon, 33 on DBLP, measured). That is
+latency bound, and a second hyperthread overlaps misses: 1.5--1.6$\times$.
+\item \textbf{Attraction.} $O(\mathrm{nnz})$, memory bound: per entry, 12 bytes streamed plus a gather
+of $y_j$. Cost per entry follows locality, not size: 2.4\,ns (k49, $Y$ fits in L2), 5.9\,ns (Amazon, median
+$|i-j|=96{,}375$), 2.6\,ns (DBLP, median $|i-j|=70$) (measured). Rows of very different length (DBLP: 1 to
+3{,}299) need dynamic chunks or stealing: with \emph{static} blocks, per-thread busy time at $p=2$ has
+max/mean 1.37 (attraction) and 1.42 ($P$), and $P$ is 22--37\% slower; dynamic gives 1.00--1.01 (measured).
+\item \textbf{Tree construction.} $O(n)$ (codes, 4 radix passes, copy) plus $O(\text{nodes}\cdot\log m)$
+over $\approx$22 levels, 80\,ns per point. Serial parts: radix offsets and per-level prefix sums, and
+$2\times22$ parallel-loop start/stops whose cost rivals the work of small levels. Speedup 1.1--1.3 with gcc.
+\item \textbf{Centers of mass, gradient.} 0.1--2\,ms, $O(n)$, negligible.
+\item \textbf{Walk.} $n\times$(cells visited + leaf points): 357+223 (k49), 530+216 (Amazon), 563+200
+(DBLP) per point (measured counters); the Amazon/k49 work ratio 11.2 matches the time ratio 11.8.
+Embarrassingly parallel over points with a read-only tree, and balanced (busy max/mean 1.000--1.004:
+consecutive points in Morton order do similar work), yet only 1.15--1.35$\times$ at $p=2$: the two
+hyperthreads compete for one core's arithmetic units; they gain only from the stall cycles of the
+dependent node loads.
+\item \textbf{The models.} At $p=1$, OpenMP and Pthreads equal seq within noise (no visible runtime
+overhead); OpenCilk differs only by the compiler (clang vs gcc, measured with the same sequential code).
+At $p=2$ the three are within noise of each other. On this one-core machine the runtime differences
+cannot be resolved; scaling across cores is untested (\texttt{scripts/run\_all.sh} repeats everything on a
+larger machine).
+\end{itemize}

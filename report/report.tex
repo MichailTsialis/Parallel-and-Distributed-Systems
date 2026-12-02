@@ -1,4 +1,5 @@
 \documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage{lmodern}
 \usepackage[margin=1.7cm,top=1.5cm,bottom=1.7cm]{geometry}
 \usepackage{amsmath,booktabs,graphicx,xcolor,siunitx,microtype,enumitem,caption}
 \usepackage[hidelinks]{hyperref}
@@ -6,11 +7,11 @@
 \setlist{nosep,leftmargin=*}
 \setlength{\parskip}{2pt}
 \graphicspath{{../report_material/figures/}}
-\newcommand{\tab}[1]{\input{../report_material/tables/#1}}
+\makeatletter\newcommand{\tab}[1]{\@@input ../report_material/tables/#1 }\makeatother % primitive input: works inside tabular before \bottomrule
 \title{\vspace{-1.2cm}\textbf{Seeing a graph: the t-SNE gradient with Barnes--Hut, in parallel}\\[2pt]
 \large Parallel \& Distributed Computer Systems 2026 --- Homework 1}
-\author{Michail Tsialis}
-\date{\vspace{-0.6cm}December 2026 \quad\textbullet\quad code and data: \url{https://github.com/MichailTsialis/Parallel-and-Distributed-Systems}}
+\author{Michail Tsialis\\[2pt]\small code and data: \url{https://github.com/MichailTsialis/Parallel-and-Distributed-Systems}}
+\date{\vspace{-0.4cm}\small December 2026}
 \begin{document}
 \maketitle
 \vspace{-0.4cm}
@@ -134,10 +135,32 @@ threads).}
 \section{Predict, then measure: coPapersDBLP}
 \input{prediction_text.tex}
 
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{time_vs_p_coPapersDBLP_codespaces-cdadf9.pdf}
+\caption{coPapersDBLP: time per phase vs threads, per version (dashed: sequential; band: min--max of 10
+repeats). Dynamic schedule.}
+\label{fig:dblp}
+\end{figure}
+
 \section{One bug}
 \input{bug_text.tex}
 
 \section{Use of AI assistants}
 \input{ai_text.tex}
+
+\section{Conclusions}
+\begin{itemize}
+\item Barnes--Hut with an adaptive Morton-order quadtree ($m=16$, $\theta=0.5$) computes the repulsion with
+error $\approx 0.036\,\theta^2$ (here $\le 10^{-2}$), 24$\times$ faster than the direct sum on k49, and it
+wins for every $n>750$.
+\item The gradient splits into a sparse, memory-bound part whose cost per edge is set by \emph{locality}
+(node order), and a dense part whose cost is $n\times$(cells + leaf points per point), set by $\theta$, $m$
+and the clustering of $Y_0$.
+\item Every phase is a flat parallel loop, written the same way in OpenMP, Pthreads and OpenCilk; with
+skewed degrees, dynamic chunks or work stealing are necessary (static: up to 42\% imbalance on DBLP).
+\item On this machine (one core, two hyperthreads) speedups are 1.1--1.4$\times$: latency-bound phases
+gain, compute-bound ones do not. Multi-core scaling remains to be measured with \texttt{scripts/run\_all.sh}.
+\end{itemize}
 
 \end{document}

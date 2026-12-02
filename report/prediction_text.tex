@@ -1,0 +1,22 @@
+Before any run on DBLP (commit \texttt{a5e7f70}, ``prediction before DBLP run'') we predicted each phase
+from k49 and Amazon and the README's statistics of DBLP ($n\times1.61$, nnz$\times16.5$ vs Amazon,
+unweighted). Models: $P$ and attraction $\propto$ nnz at Amazon's cost per entry (DBLP is unweighted,
+like Amazon, so no bisection); build, centers, gradient $\propto n$; walk time per point $a+b\log_2 n$ fitted
+to the two graphs; $p=2$ speedups taken from Amazon.
+
+\begin{center}\small
+\begin{tabular}{lrrrrrr}\toprule
+& \multicolumn{3}{c}{seq, $p=1$ (ms)} & \multicolumn{3}{c}{best version, $p=2$ (ms)}\\
+phase & predicted & measured & diff. & predicted & measured & diff.\\\midrule
+\tab{report_prediction.tex}
+\bottomrule\end{tabular}
+\end{center}
+The total was predicted within 10--12\% (overestimated). \textbf{Attraction} was the large miss
+($-44\%$/$-64\%$): we assumed Amazon's 5.9\,ns per entry, where $y_j$ is a cache miss; DBLP's node order is
+local (median $|i-j|=70$ vs 96{,}375), so the gather hits cache: 2.6\,ns, like k49; with hits, the second
+hyperthread also helps (1.5$\times$ vs 1.0 on Amazon). \textbf{$P$} ($-11\%$): the same locality makes
+the symmetrization lookups cheaper (33 vs 38\,ns). \textbf{Walk} ($-6\%$): the $\log n$ model expected
+more work per point, but the counters show 763 cells + leaf points per point vs 746 on Amazon: the
+clustering of $Y_0$ matters as much as $n$, which two graphs cannot separate. \textbf{Build} at $p=2$
+($-38\%$) compares with OpenCilk, whose clang build is faster; the gcc versions are within 4\%. The
+lesson: cost per edge depends on the \emph{order} of the nodes as much as on their number.

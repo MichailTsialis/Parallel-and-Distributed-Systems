@@ -172,3 +172,20 @@ Explanation:   k49's P is exp-bound: 10.8M exp+log at ~8 ns each. Amazon's P is 
 Evidence:      MEASURED (split, counts); INFERRED (miss counts from sizes; no hardware counters:
                perf not available in the codespace)
 Follow-up:     none needed for the report
+
+## 2026-12-02 14:20 — coPapersDBLP: correctness, timings, diagnostics   (commit 17a108c)
+Question:      prediction check (CLAUDE.md section 6) and scaling on the largest graph
+Setup:         seq run with checks/outputs; scripts/run_timings.sh coPapersDBLP (PS="1 2 4", R=10);
+               bin/diag; OpenMP TSNE_BUSY=1 p=2 dynamic and static (3 repeats); --stats walk counters
+Machine/state: load ~2-4 during the batch (only these runs; p=4 adds 4 threads)
+Result:        see report_material/prediction_vs_measurement.md. seq total 2.69 s (pred 3.0), p=2
+               1.96 s (pred 2.23); speedup 1.29-1.37 (dynamic), 1.16-1.22 (static).
+               diag: 30.5M entries, deg 1/34/316/3299 (min/median/p99/max), median |i-j| 70,
+               cond 1.6, sym 32.7, attr 2.57 ns/entry. Walk: cells 563, leaf points 200 per point.
+               Busy max/mean (p=2): dynamic P 1.008 attr 1.000 walk 1.000; static P 1.416 attr 1.367.
+               Tree: 125,672 nodes, 22 levels, 1,583 leaves over capacity (max 114 points): Y0 has
+               coincident points here too.
+Explanation:   in prediction_vs_measurement.md (locality explains attraction and P; walk work per
+               point ~ Amazon's; static imbalance from degree skew).
+Evidence:      MEASURED / INFERRED as labelled there
+Follow-up:     none needed

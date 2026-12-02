@@ -98,3 +98,17 @@ The walk dominates com-Amazon (87%); P dominates k49 (54%), because only k49 is 
 - At p = 2 the three are within noise of each other (Amazon totals 755-801 ms). Static vs
   dynamic: no difference beyond noise; the busy counters show why (imbalance < 3%).
   MEASURED. Differences between models are not resolvable on this machine.
+
+## coPapersDBLP (n = 540k, 30.5M entries; see prediction_vs_measurement.md)
+- seq total 2.69 s: P 1.10 s (41%), walk 1.43 s (53%), attraction 0.10 s. P matters here only
+  because nnz is 30.5M (symmetrize, 33 ns per entry), not because of bisection (unweighted).
+- p = 2 dynamic: total speedup 1.29-1.37; P 1.5-1.6x (latency bound, overlapped by the second
+  hyperthread), attraction 1.5x, walk 1.15-1.3x.
+- **Degree skew** (1..3,299): static blocks give per-thread busy max/mean 1.42 (P) and 1.37
+  (attraction) at p = 2 and are 22-37% slower in P; dynamic chunks (64 rows) 1.01 / 1.00.
+  MEASURED. On many cores the effect grows (more blocks, the heavy rows concentrate in fewer of
+  them); dynamic/work stealing, or splitting rows by nnz, is required.
+- **Locality**: node order matters as much as size: median |i - j| = 70 (DBLP) vs 96k (Amazon)
+  makes the attraction 2.3x cheaper per entry (2.57 vs 5.85 ns) and symmetrize 15% cheaper.
+  MEASURED. (Reordering Amazon, e.g. by Morton order of Y or by RCM, would be the experiment to
+  confirm causality; not done.)

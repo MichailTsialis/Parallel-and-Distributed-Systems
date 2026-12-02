@@ -1,0 +1,100 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{default}
+\usecolortheme{dove}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+\usepackage[T1]{fontenc}\usepackage{lmodern}\usepackage{booktabs}
+\graphicspath{{../report_material/figures/}}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\title{t-SNE gradient with Barnes--Hut, in parallel}
+\author{Michail Tsialis}
+\date{PDS 2026 -- Homework 1}
+
+\begin{document}
+
+% 1 ---------------------------------------------------------------
+\begin{frame}{1. The gradient = sparse attraction + dense repulsion}
+\[\frac{\partial C}{\partial y_i}=4\Big(\underbrace{\sum_{j\in N(i)} p_{ij}\,\tfrac{y_i-y_j}{1+d_{ij}^2}}_{\text{attraction: }(D-A)Y^{\mathsf T},\ O(\mathrm{nnz})}
+-\underbrace{\tfrac1Z\sum_{j\ne i}\tfrac{y_i-y_j}{(1+d_{ij}^2)^2}}_{\text{repulsion: all pairs}\to\text{Barnes--Hut}}\Big)\]
+\begin{itemize}
+\item \textbf{$P$}: per-row bisection on $\beta_i$ (perplexity 10); uniform rows skip it (both unweighted graphs);
+$p_{i|j}$ by binary search in row $j$. CSR, 32-bit columns.
+\item \textbf{Attraction}: one pass per row, $A_{ij}$ computed on the fly, never stored.
+\item \textbf{Quadtree}: Morton codes $\to$ radix sort $\to$ nodes built \emph{level by level}
+(split cells with $>m{=}16$ points by binary search); every cell = contiguous range of points.
+\item \textbf{Walk}: accept a cell if $\mathrm{diag}^2<\theta^2 d^2$; leaves one by one, skipping $y_i$; divide by $Z$ at the end.
+\item Correct: all 4 versions agree to $10^{-14}$; $\theta=0$ = direct sum; errors vs reference
+$F^{\mathrm{rep}}\le 9\cdot10^{-3}$, $Z\le5\cdot10^{-3}$, $\beta$, $F^{\mathrm{attr}}$ exact/$10^{-5}$.
+\end{itemize}
+\end{frame}
+
+% 2 ---------------------------------------------------------------
+\begin{frame}{2. Barnes--Hut: accuracy, leaf size, when it pays}
+\centering
+\includegraphics[width=0.32\linewidth]{sweep_theta.pdf}\hfill
+\includegraphics[width=0.32\linewidth]{sweep_m.pdf}\hfill
+\includegraphics[width=0.32\linewidth]{crossover.pdf}
+\begin{itemize}
+\item Error $\approx 0.036\,\theta^2$ (center of mass: no dipole error, quadrupole $\sim(r/d)^2$).
+\item $m$: deep tree (many cell visits) vs long leaf sums; flat for $m=8$--32 $\Rightarrow m=16$.
+\item k49: BH 79\,ms vs direct 1.91\,s (\textbf{24$\times$}); direct faster only for $n<750$.
+\end{itemize}
+\end{frame}
+
+% 3 ---------------------------------------------------------------
+\begin{frame}{3. One decomposition, three models}
+\small
+\begin{tabular}{lll}\toprule
+phase & parallel over & serial part\\\midrule
+$P$ (cond., then symmetrize) & rows & --\\
+attraction & rows & --\\
+build: box, codes, 4 radix passes & $p$ blocks / points & offsets ($2048p$)\\
+build: each level; centers of mass & nodes of a level & prefix sum, small levels\\
+walk; gradient & points; entries & --\\\bottomrule
+\end{tabular}
+\vspace{4pt}
+\begin{itemize}
+\item \textbf{OpenMP}: \texttt{schedule(runtime)} (dynamic 64 / static), \texttt{reduction(+:Z)}, sort in one region with barriers.
+\item \textbf{Pthreads}: persistent pool (2 barriers per job), own parallel-for: static blocks or atomic fetch-add chunks; per-thread sums padded to 64\,B.
+\item \textbf{OpenCilk}: \texttt{cilk\_for} + work stealing, \texttt{cilk\_reducer} for $Z$.
+\item Irregular rows (degree 1--3{,}299): static blocks on DBLP $\Rightarrow$ busy max/mean \textbf{1.42}; dynamic 1.01.
+\end{itemize}
+\end{frame}
+
+% 4 ---------------------------------------------------------------
+\begin{frame}{4. What limits each phase (1 core, 2 hyperthreads)}
+\centering
+\includegraphics[width=0.78\linewidth]{speedup_codespaces-cdadf9.pdf}
+\begin{itemize}\small
+\item $P$: k49 = 10.8\,M \texttt{exp()} (compute, 1.04$\times$); unweighted = binary-search misses (latency, 1.5--1.6$\times$).
+\item Attraction: memory bound; cost/edge set by \textbf{node order}: 2.4 / 5.9 / 2.6\,ns (k49 / Amazon / DBLP; median $|i-j|$ 11k / 96k / 70).
+\item Walk: $n\times$(cells + leaf points) $\approx n\times 750$; balanced; HT shares arithmetic units $\Rightarrow$ 1.2--1.35$\times$.
+\end{itemize}
+\end{frame}
+
+% 5 ---------------------------------------------------------------
+\begin{frame}{5. Predict, then measure (DBLP) -- and one bug}
+\begin{columns}[T]
+\column{0.5\linewidth}\small
+Committed before running (\texttt{a5e7f70}):\\[3pt]
+\begin{tabular}{lrrr}\toprule
+seq (ms) & pred. & meas. & diff.\\\midrule
+$P$ & 1240 & 1104 & $-11\%$\\
+attraction & 178 & 100 & $-44\%$\\
+build & 43 & 46 & $+6\%$\\
+walk & 1530 & 1434 & $-6\%$\\
+total & 3000 & 2687 & $-10\%$\\\bottomrule
+\end{tabular}\\[4pt]
+Miss: attraction. Assumed Amazon's cache misses; DBLP's neighbors are 70 indices apart $\Rightarrow$ cache hits.
+\column{0.48\linewidth}\small
+\textbf{Bug: OpenCilk ignored $p$.}
+\begin{itemize}
+\item Noticed: own check ``2 workers, 1 requested''; ``$p=1$'' faster than seq.
+\item Cause: \texttt{CILK\_NWORKERS} set in code, but the runtime reads it \emph{before} \texttt{main}.
+\item Fix: set it and re-\texttt{exec} the program.
+\item Lesson: read thread counts back from the runtime.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\end{document}

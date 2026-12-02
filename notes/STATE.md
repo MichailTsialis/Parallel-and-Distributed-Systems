@@ -1,8 +1,14 @@
 # STATE (read first)
 
-Done: stages 1-8 (all versions agree; m=16; crossover ~750; theta sweep; timing batch R=10 on
-k49 + Amazon; analysis.md per phase; diagnostics). Prediction for coPapersDBLP written in
-report_material/prediction.md and committed ("prediction before DBLP run").
-Next: run coPapersDBLP (correctness + timings), write prediction_vs_measurement.md, then final
-pass (run_all script, report.tex).
-Open: push blocked (403); dev machine 1 physical core (OPEN_QUESTIONS.md).
+All stages done on the dev codespace (1 physical core, 2 hyperthreads):
+- code: src/ (core.h kernels; seq.c, omp.c, pth.c, cilk.c; main.c driver; diag.c), `make -C src`
+- outputs: results/outputs/<graph>.mat (beta, Fattr, Frep, Z, theta, leaf_capacity) for all 3 graphs
+- checks: results/checks/ (seq_<graph>.txt, checks*.csv, walk stats, busy counters)
+- raw data: results/raw/ (timings_<host>.csv, sweeps, crossover, compiler, diag)
+- analysis drafts: report_material/ (approach, analysis, prediction, prediction_vs_measurement, machine)
+- report: report/report.pdf (4 pages), report/slides.pdf (5 slides); sources report/*.tex
+- regenerate: scripts/run_all.sh (everything) or scripts/run_all.sh --report (tables/figures/PDFs)
+
+Open: push to GitHub blocked (403, codespace token); multi-core measurements not done
+(OPEN_QUESTIONS.md). If run on a bigger machine: scripts/run_all.sh, then update the machine
+paragraph and host name in report/report.tex (figure file names contain the host).
