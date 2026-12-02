@@ -69,3 +69,42 @@ Explanation:   only the summation order of Z (reduction over threads) changes; b
                computed per row by the same code, so they are bitwise identical.
 Evidence:      MEASURED
 Follow-up:     ThreadSanitizer on a machine where it runs (optional).
+
+## 2026-12-02 13:35 — Direct O(n^2) vs Barnes-Hut, crossover in n   (commit b21f1e5)
+Question:      how much faster is BH than the direct sum on k49, and below which n is direct faster?
+Setup:         k49 Y0, random subsets of n' points (xorshift seed 1, partial Fisher-Yates),
+               n' = 250..38547; repulsion only: BH = build + COM + walk (theta 0.5, m 16) vs direct
+               (parallel, branch-free, vectorized). seq p=1, openmp p=1 and p=2; 5 repeats (9 near
+               the crossover). Raw: results/raw/crossover.csv (tag crossover).
+Machine/state: load 1.5 at start (my own previous runs), 2 vCPU
+Result:        full k49: direct 1.91 s (seq) / 1.72 s (omp p=2) vs BH 79 ms / 60 ms: BH 24x faster
+               (p=1), 29x (p=2). Ratio direct/BH: n=250 0.6, 500 0.8, 700 0.94, 800 1.23, 1000 1.3-1.4,
+               2000 2.2-2.5, 4000 3.7-4.2, 8000 7-9, 16000 12-14. Crossover n ~ 750 (same for p=1, 2).
+               BH theta=0.5 vs exact direct: Frep 9.2e-3, Z 5.1e-3. Direct vs reference: 1.2e-4.
+Explanation:   direct is n^2 pairs at ~1.2-1.3 ns per pair (vectorized, no branches, all in L1/L2);
+               BH costs n x (cells + leaf points) per point, ~ n log n, with a large constant (stack,
+               criterion test, random node access) plus building the tree. The ratio grows ~ n/log n.
+               At small n the tree is shallow and most cells are opened (few far cells exist), so BH
+               does nearly the direct work plus overhead.
+               Direct speedup p=2 vs p=1 only 1.11x: compute bound, two hyperthreads share one core's
+               vector units.
+Evidence:      MEASURED (times, crossover); INFERRED (causes, from cost model).
+Follow-up:     on a many-core machine re-measure: the crossover should stay similar (both parallel).
+
+## 2026-12-02 13:45 — theta sweep: accuracy vs time   (commit b21f1e5)
+Question:      how does theta trade accuracy for time (README learning goal)?
+Setup:         seq p=1, m=16, theta in {0.1,0.2,0.3,0.5,0.7,0.9}, 3 repeats, k49 and com-Amazon.
+               Raw: results/raw/sweep_theta.csv, errors: results/checks/sweep_theta_checks.csv
+Result (walk s / Frep err / Z err):
+               k49:    0.1 0.757/1.0e-4/6.7e-5  0.2 0.291/1.0e-3/7.0e-4  0.3 0.171/2.6e-3/1.7e-3
+                       0.5 0.075/9.1e-3/5.0e-3  0.7 0.045/1.8e-2/1.0e-2  0.9 0.029/3.4e-2/1.6e-2
+               Amazon: 0.1 12.7/5.0e-5/8.1e-6  0.2 4.25/9.1e-4/6.2e-4  0.3 2.17/2.4e-3/1.6e-3
+                       0.5 1.10/8.1e-3/4.8e-3  0.7 0.594/1.6e-2/9.6e-3  0.9 0.358/3.4e-2/1.6e-2
+Explanation:   error ~ 0.036 theta^2 for Frep (both graphs): a cell replaced by its center of mass
+               has no dipole error, the first neglected term is quadrupole, relative size (r/d)^2,
+               and accepted cells have r/d < theta. Time falls ~ theta^-1.5..-2 (2-D: the number of
+               cells of a given size accepted around a point scales with 1/theta^2, until leaves
+               dominate). At theta = 0.1 our error vs the reference is 1e-4 / 5e-5: the reference is
+               also theta = 0.1 but with a different tree (cell boundaries), so both carry ~1e-4.
+Evidence:      MEASURED (numbers); INFERRED (theta^2 law: fits 0.1..0.9 within ~30%).
+Follow-up:     none needed
