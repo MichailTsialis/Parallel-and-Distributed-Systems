@@ -35,3 +35,7 @@ $(BIN)/tsne_seq_clang: seq.c $(COMMON) $(HDRS)
 clean:
 	rm -f $(BIN)/tsne_*
 .PHONY: all clean
+
+$(BIN)/diag: diag.c ../starter/data.c $(HDRS)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -o $@ diag.c ../starter/data.c $(MATIO) -lm

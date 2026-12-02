@@ -44,10 +44,12 @@ typedef struct {
  *   H(beta) = -sum_j p_j log p_j = log S - beta * sum_j p_j l_j.
  * H decreases from log d_i (beta = 0) as beta grows, so bisection works:
  * start at beta = 1; while no upper bound is known, double beta. */
-static inline double row_conditional(const csr_t *W, int64_t i, double u,
-                                     double *pc) {
+/* steps (may be NULL): receives the number of bisection steps (0 if uniform) */
+static inline double row_conditional_steps(const csr_t *W, int64_t i, double u,
+                                           double *pc, int *steps) {
   const int64_t a = W->rowptr[i], b = W->rowptr[i + 1];
   const int64_t d = b - a;
+  if (steps) *steps = 0;
   if (d == 0) return 0.0;
   double wmax = W->val[a], wmin = W->val[a];
   for (int64_t k = a + 1; k < b; k++) {
@@ -63,7 +65,8 @@ static inline double row_conditional(const csr_t *W, int64_t i, double u,
   for (int64_t k = a; k < b; k++) pc[k] = log(W->val[k] / wmax);
 
   double beta = 1.0, lo = 0.0, hi = INFINITY, S = 0.0;
-  for (int step = 0; step < PERP_MAXSTEPS; step++) {
+  int step;
+  for (step = 0; step < PERP_MAXSTEPS; step++) {
     double E = 0.0;
     S = 0.0;
     for (int64_t k = a; k < b; k++) {
@@ -82,10 +85,14 @@ static inline double row_conditional(const csr_t *W, int64_t i, double u,
       beta = 0.5 * (lo + hi);
     }
   }
+  if (steps) *steps = step + 1;
   S = 0.0;
   for (int64_t k = a; k < b; k++) S += exp(beta * pc[k]);
   for (int64_t k = a; k < b; k++) pc[k] = exp(beta * pc[k]) / S;
   return beta;
+}
+static inline double row_conditional(const csr_t *W, int64_t i, double u, double *pc) {
+  return row_conditional_steps(W, i, u, pc, NULL);
 }
 
 /* Position of entry (j, i) in row j: binary search (rows are sorted).

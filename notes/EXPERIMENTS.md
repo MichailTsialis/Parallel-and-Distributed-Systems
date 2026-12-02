@@ -108,3 +108,19 @@ Explanation:   error ~ 0.036 theta^2 for Frep (both graphs): a cell replaced by 
                also theta = 0.1 but with a different tree (cell boundaries), so both carry ~1e-4.
 Evidence:      MEASURED (numbers); INFERRED (theta^2 law: fits 0.1..0.9 within ~30%).
 Follow-up:     none needed
+
+## 2026-12-02 13:37 — First full timing batch (R=5): host noise   (commit dd5eeb7)
+Question:      phase times vs p for all versions on k49 and com-Amazon (dev machine)
+Setup:         scripts/run_timings.sh, PS="1 2 4", R=5, schedules dynamic/static; raw
+               results/raw/timings_codespaces-cdadf9.csv (first batch, datetime 13:36-13:39)
+Machine/state: load avg 1.66 at start (my previous runs had just finished); nothing else running
+               (top: only shells)
+Result:        k49 pthreads p=2 total 296 ms and opencilk p=1 300 ms vs seq 193 ms; rerun minutes
+               later, same binaries: pthreads p=2 159-176 ms, opencilk p=1 194-205 ms, seq 188-225 ms.
+Explanation:   not reproducible -> interference from other tenants of the shared VM host (2 vCPU
+               codespace, steal time), not the code. Spread between batches 20-40% on k49 (short
+               runs: 0.2 s), ~10% on com-Amazon (1 s).
+Evidence:      MEASURED (rerun); INFERRED (cause: host noise; no steal-time counter recorded)
+Follow-up:     rerun with R=10 (superseding batch, the analysis script uses the latest batch per
+               configuration); final numbers on a dedicated larger machine. Do not draw conclusions
+               from differences < 30% on k49 on this machine.
