@@ -124,3 +124,51 @@ Evidence:      MEASURED (rerun); INFERRED (cause: host noise; no steal-time coun
 Follow-up:     rerun with R=10 (superseding batch, the analysis script uses the latest batch per
                configuration); final numbers on a dedicated larger machine. Do not draw conclusions
                from differences < 30% on k49 on this machine.
+
+## 2026-12-02 13:50 — Timing batch R=10 (supersedes the R=5 batch)   (commit 02ecce9)
+Question:      phase times vs p, all versions, k49 and com-Amazon, on the dev machine
+Setup:         scripts/run_timings.sh, PS="1 2 4", R=10 + 1 warm-up, dynamic (chunk 64) and static
+               for openmp/pthreads; raw results/raw/timings_codespaces-cdadf9.csv (second batch);
+               table report_material/tables/timings_codespaces-cdadf9.md
+Machine/state: load 2.2 at start (previous batch just ended), nothing else running
+Result:        total speedup vs seq at p=2: k49 1.08-1.16, Amazon 1.28-1.36; p=4 (oversubscribed)
+               no better than p=2. Phase speedups at p=2 (Amazon, best version): P 1.5, attraction
+               ~1.0, build 1.2, walk 1.3. k49: P 1.04, walk 1.15-1.25, attraction 1.0.
+               OpenCilk build at p=1 is 37% faster than seq (16.6 vs 26.5 ms).
+Explanation:   see analysis.md per phase. Two hyperthreads share one core: compute-bound loops
+               (exp in P on k49, the walk's arithmetic) gain little; latency-bound loops
+               (symmetrize on Amazon: binary searches in random rows) gain most (hyperthreads overlap
+               cache misses). Attraction is bandwidth/latency bound and too short (1.5-10 ms) to gain.
+               Static vs dynamic: no difference beyond noise on this machine (imbalance < 3%, busy
+               counters).
+Evidence:      MEASURED (times); INFERRED (causes, with diagnostics below)
+Follow-up:     repeat on a many-core machine (open question for the user)
+
+## 2026-12-02 13:55 — Compiler effect: seq with gcc vs OpenCilk clang   (commit 02ecce9)
+Question:      is OpenCilk's faster build (p=1) the runtime or the compiler?
+Setup:         same seq.c compiled with gcc 13.3 (tsne_seq) and clang 19 (tsne_seq_clang), -O3
+               -march=native, 7 repeats; raw results/raw/compiler.csv
+Result:        build k49 2.29 -> 1.35 ms, Amazon 27.2 -> 17.3 ms with clang; other phases equal
+               within noise (walk 74 vs 69 ms, 842 vs 808 ms).
+Explanation:   the compiler: clang compiles the bit-interleaving loop (morton2) and/or the radix
+               scatter better; OpenCilk's build gain is not due to work stealing.
+Evidence:      MEASURED (compiler effect); GUESS (which loop)
+Follow-up:     time codes vs sort separately per compiler (cheap) — not needed for the report's
+               conclusions; noted as a caveat when comparing OpenCilk with the gcc versions.
+
+## 2026-12-02 13:56 — P and attraction diagnostics (src/diag.c)   (commit 02ecce9)
+Question:      what does P cost on a weighted vs an unweighted graph; what does attraction cost per edge?
+Setup:         bin/diag, sequential, median of 5; raw results/raw/diag_k49_amazon.csv
+Result:        k49: 34,098 of 38,547 rows bisected, mean 16.4 steps (max 22), 10.8M exp();
+               conditional 90.3 ms (146 ns/nnz), symmetrize 15.2 ms (24.6 ns/nnz), attraction
+               2.39 ns/nnz. Amazon: no bisection (all uniform): conditional 4.9 ms (2.65 ns/nnz),
+               symmetrize 70.5 ms (38.1 ns/nnz), attraction 5.85 ns/nnz. Degrees: k49 10/14/40/551
+               (min/median/p99/max), Amazon 1/4/27/549; median |i - j| over edges 11k (k49), 96k (Amazon).
+Explanation:   k49's P is exp-bound: 10.8M exp+log at ~8 ns each. Amazon's P is the symmetrize
+               lookup: for each entry, a binary search in row j = a random access far away (median
+               index distance 96k, i.e. rowptr/col of row j not in cache): ~1-2 cache misses per
+               entry. Attraction per edge reads y_j at random: Amazon's Y (5.4 MB) exceeds L2
+               (1.25 MB), k49's (0.6 MB) fits -> 2.4x more per edge.
+Evidence:      MEASURED (split, counts); INFERRED (miss counts from sizes; no hardware counters:
+               perf not available in the codespace)
+Follow-up:     none needed for the report

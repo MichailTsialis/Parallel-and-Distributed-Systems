@@ -31,5 +31,70 @@ a larger machine; what can be concluded here is listed per phase.
   k49): below it the direct sum is faster. BH theta = 0.5 vs exact: F_rep 9.2e-3, Z 5.1e-3.
   MEASURED.
 
-## Per phase (filled from the timing runs)
-(see below)
+## Per phase (dev machine, tables/timings_codespaces-cdadf9.md, R = 10, medians)
+
+Sequential times (ms), k49 / com-Amazon: P 108 / 83, attraction 1.5 / 10.2, build 2.4 / 26.5,
+COM 0.1 / 1.1, walk 77 / 897, gradient 0.1 / 1.1, total 199 / 1025.
+The walk dominates com-Amazon (87%); P dominates k49 (54%), because only k49 is weighted.
+
+### P (bisection + symmetrize)
+- Cost model: weighted rows cost d_i x (bisection steps + 2) exp(); unweighted (uniform)
+  rows cost nothing but the symmetrization, nnz binary searches into other rows.
+  k49: 16.4 steps on average, 10.8M exp(), 90 ms conditional + 15 ms symmetrize.
+  Amazon: 5 ms conditional (writing 1/d) + 70 ms symmetrize (38 ns per entry). MEASURED.
+- Speedup at p = 2: k49 1.04 (exp is compute: two hyperthreads share one floating-point
+  pipeline), Amazon 1.5 (the binary searches wait on cache misses, and a second hyperthread
+  can issue its own misses meanwhile). INFERRED (from the split above and the hyperthread
+  model; no hardware counters available).
+- Load balance: rows have very different cost (degree 1 to 551 here, to 3,299 in
+  coPapersDBLP; uniform rows skip the bisection). Busy-time counters (OpenMP, Amazon, p = 2):
+  max/mean 1.03 dynamic, 1.02 static. MEASURED. On many cores a static split would put
+  heavy rows together; dynamic chunks / work stealing are the safe default.
+
+### Attraction (sparse x dense)
+- O(nnz): 2.4 ns per stored entry on k49 (Y = 0.6 MB fits L2), 5.9 ns on Amazon (Y =
+  5.4 MB does not; median |i - j| = 96k, so y_j is a cache miss). MEASURED (times), INFERRED
+  (cache explanation).
+- Speedup at p = 2: none (1.0-1.07): the kernel is memory bound and the two hyperthreads
+  share the same L1/L2 and memory path; also 1.5-10 ms total, close to the cost of starting
+  the loop. MEASURED / INFERRED.
+- What limits it on many cores: memory bandwidth and latency of the y_j gathers, and rows of
+  very different length (coPapersDBLP: degree 1 to 3,299) -> dynamic scheduling or
+  splitting by nnz instead of by rows.
+
+### Tree construction
+- O(n) work: bounding box, Morton codes, 4 radix passes, copy, then per level O(nodes x log).
+  k49 2.4 ms, Amazon 26.5 ms (79 ns per point). Compiler matters: clang builds 1.6x faster
+  than gcc (OpenCilk's p = 1 build 16.6 ms is the compiler, not the runtime). MEASURED.
+- Speedup at p = 2: 1.1-1.2. Sequential parts: the radix offsets (2048 x p per pass) and the
+  per-level prefix sum, plus ~22 levels x 2 parallel loops whose start/stop overhead is
+  comparable to the work of the small levels. INFERRED.
+- Amazon reaches the depth limit (22 levels) because of 25,057 exactly duplicated points
+  in Y0 (11 leaves above capacity, at most 50 points). MEASURED.
+
+### Centers of mass
+- O(nodes), 0.1 / 1.1 ms: negligible; bottom-up, one parallel loop per level (levels with
+  < 1024 nodes serial). No conclusion about scaling possible at this size.
+
+### Walk
+- n x (cells visited + leaf points): k49 357 + 223, Amazon 530 + 216 per point (m = 16,
+  theta = 0.5). Time per point 2.0 us (k49), 2.7 us (Amazon): grows with log n (deeper tree)
+  and with cache misses on the larger tree (Amazon 63k nodes x 32 B = 2 MB > L2). MEASURED
+  (counters), INFERRED (cache part).
+- Speedup at p = 2: 1.15-1.25 (k49), 1.26-1.35 (Amazon); p = 4 no better. The walk is
+  arithmetic plus dependent node loads; a second hyperthread fills some of the stall cycles.
+  Imbalance: max/mean per-point work 1.4-2.4 but neighbors in Morton order have similar
+  work, and busy counters show max/mean 1.000-1.004 -> no imbalance at p = 2. MEASURED.
+- Expected on many cores: embarrassingly parallel over points, read-only shared tree; should
+  scale nearly linearly until memory latency/bandwidth of the node and point reads limits it.
+  GUESS (to test on a larger machine).
+
+### Gradient
+- 2n subtractions, 0.1 / 1.1 ms, memory bound; negligible.
+
+### The three models
+- At p = 1, Pthreads and OpenMP equal seq within noise (pool / runtime overhead not visible);
+  OpenCilk p = 1 differs only by the compiler (build). MEASURED.
+- At p = 2 the three are within noise of each other (Amazon totals 755-801 ms). Static vs
+  dynamic: no difference beyond noise; the busy counters show why (imbalance < 3%).
+  MEASURED. Differences between models are not resolvable on this machine.
