@@ -29,6 +29,8 @@
 #define GIT_COMMIT "unknown"
 #endif
 
+char **MAIN_ARGV;
+
 static double now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -119,6 +121,8 @@ int main(int argc, char **argv) {
   }
   if (p < 1) p = 1;
   if (m < 1) m = 1;
+  MAIN_ARGV = argv;
+  par_init(p, sched, chunk); /* before reading: OpenCilk may restart the program */
   const char *gname = strrchr(base, '/') ? strrchr(base, '/') + 1 : base;
 
   /* ---- read (not timed) ---- */
@@ -167,7 +171,6 @@ int main(int argc, char **argv) {
   double *tm = calloc((size_t)NPH * (R > 0 ? R : 1), sizeof *tm);
   double Z = 0, Zd = 0;
 
-  par_init(p, sched, chunk);
   FILE *fc = NULL;
   if (csv) {
     fc = fopen(csv, "a");

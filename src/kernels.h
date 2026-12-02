@@ -10,6 +10,7 @@
  * OpenCilk ignores it: cilk_for splits recursively and idle workers steal. */
 enum { SCHED_STATIC = 0, SCHED_DYNAMIC = 1 };
 
+extern char **MAIN_ARGV;                    /* set by main (OpenCilk restarts itself) */
 extern const char *VERSION_NAME;            /* "seq", "openmp", ... */
 void par_init(int p, int sched, int chunk); /* start threads / set workers */
 void par_finish(void);
