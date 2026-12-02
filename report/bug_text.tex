@@ -1,0 +1,13 @@
+\textbf{OpenCilk silently ignored the number of threads.} \emph{Noticed:} a check we added on purpose
+compares \texttt{\_\_cilkrts\_get\_nworkers()} with the requested $p$; it printed
+``2 Cilk workers, 1 requested'' (and 3 requested). The timings agreed: OpenCilk at ``$p=1$'' walked k49 in
+57\,ms, faster than the sequential 75\,ms, which is impossible for one thread. \emph{Found:} our
+\texttt{par\_init} set \texttt{CILK\_NWORKERS} with \texttt{setenv}, assuming the runtime starts at the
+first \texttt{cilk\_for}; OpenCilk~3 initializes it before \texttt{main}, so the variable was read before
+we set it and the runtime used one worker per hardware thread. \emph{Fixed:} if the variable does not
+already equal $p$, \texttt{par\_init} sets it and re-executes the same program
+(\texttt{/proc/self/exe}, same arguments); \texttt{main} calls it before reading files, so the restart costs
+nothing. Without the check, every OpenCilk number at $p\ne 2$, and every OpenCilk speedup, would have been
+wrong. \emph{Lesson:} read thread counts back from the runtime. (A second bug, a SIGFPE of the Pthreads
+version at $p=1$ from barriers left uninitialized, was found with AddressSanitizer;
+\texttt{notes/BUGS.md}.)

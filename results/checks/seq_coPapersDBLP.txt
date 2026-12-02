@@ -1,0 +1,10 @@
+seq coPapersDBLP p=1 n=540486 edges=15245729 theta=0.5 m=16 nodes=125672 levels=22
+  tree: 78507 leaves, mean 6.9 points/leaf, max 114, 1583 leaves over capacity (at max depth)
+  P          median   1.173057 s  (min 1.075452, max 1.269362)
+  attraction median   0.105436 s  (min 0.088854, max 0.111531)
+  build      median   0.042216 s  (min 0.041350, max 0.044157)
+  com        median   0.002867 s  (min 0.001936, max 0.002882)
+  walk       median   1.454742 s  (min 1.441616, max 1.481891)
+  gradient   median   0.001775 s  (min 0.001749, max 0.001975)
+  total      median   2.771263 s  (min 2.665881, max 2.905703)
+  vs reference: beta max abs err 0.000e+00 (rel 0.000e+00), Fattr 3.923e-15, Frep 5.583e-03, Z 3.628e-03 (Z = 3.736074865e+10, ref 3.749679339e+10)

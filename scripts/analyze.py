@@ -170,3 +170,99 @@ if __name__ == "__main__":
     for h in hosts: timing_tables(h)
     sweep_m(); crossover(); sweep_theta()
     print("tables:", sorted(os.listdir(TAB))); print("figures:", sorted(f for f in os.listdir(FIG) if f.endswith(".pdf")))
+
+
+# ---------------------------------------------------------------- report tables (LaTeX)
+SHORT = {"k49_norm_10NN": "k49", "com-Amazon": "Amazon", "coPapersDBLP": "DBLP"}
+
+def latest_timings(host):
+    rows = load(f"timings_{host}.csv", "timing")
+    latest = {}
+    for r in rows:
+        k = (r["graph"], r["version"], r["p"], r["schedule"])
+        latest[k] = max(latest.get(k, ""), r["datetime"])
+    rows = [r for r in rows if r["datetime"] == latest[(r["graph"], r["version"], r["p"], r["schedule"])]]
+    return rows, medians(rows, ["graph", "version", "p", "schedule", "phase"])
+
+def report_tables(host):
+    rows, med = latest_timings(host)
+    if not rows: return
+    graphs = [g for g in GRAPHS if any(k[0] == g for k in med)]
+    meta = {r["graph"]: (int(r["n"]), int(r["edges"])) for r in rows}
+    # phases: seq time, and per version the p=2 time (dynamic) and speedup
+    out = []
+    for g in graphs:
+        n, e = meta[g]
+        out.append(r"\multicolumn{9}{l}{\textbf{" + SHORT[g] + f"}} ($n$ = {n:,}, edges = {e:,})" + r"\\")
+        for v in VERS:
+            p = "1" if v == "seq" else "2"
+            k = (g, v, p, "dynamic")
+            if k + ("total",) not in med: continue
+            cells = [fmt(med[k + (ph,)][0]) for ph in PHASES]
+            sp = med[(g, "seq", "1", "dynamic", "total")][0] / med[k + ("total",)][0]
+            out.append(f"{v} & {p} & " + " & ".join(cells) + f" & {sp:.2f}" + r" \\")
+        out.append(r"\midrule")
+    open(os.path.join(TAB, "report_phases.tex"), "w").write("\n".join(out[:-1]) + "\n")
+
+    # per-phase speedup at p=2, best version
+    out = []
+    for g in graphs:
+        cells = []
+        for ph in PHASES:
+            s = med[(g, "seq", "1", "dynamic", ph)][0]
+            best = max(s / med[(g, v, "2", "dynamic", ph)][0] for v in VERS[1:] if (g, v, "2", "dynamic", ph) in med)
+            cells.append(f"{best:.2f}")
+        out.append(SHORT[g] + " & " + " & ".join(cells) + r" \\")
+    open(os.path.join(TAB, "report_speedup.tex"), "w").write("\n".join(out) + "\n")
+
+    # prediction vs measurement (DBLP): best version at p=2, seq at p=1
+    if "coPapersDBLP" in graphs and os.path.exists("report_material/prediction.csv"):
+        pred = {(r["phase"], r["p"]): float(r["predicted_s"]) for r in csv.DictReader(open("report_material/prediction.csv"))}
+        out = []; md = ["| phase | p | predicted s | measured s | (meas - pred) / pred |", "|---|---|---|---|---|"]
+        for ph in PHASES:
+            cells = []
+            for p in ("1", "2"):
+                if p == "1": m = med[("coPapersDBLP", "seq", "1", "dynamic", ph)][0]
+                else: m = min(med[("coPapersDBLP", v, "2", "dynamic", ph)][0] for v in VERS[1:])
+                pr = pred[(ph, p)]
+                cells += [fmt(pr), fmt(m), f"{100*(m-pr)/pr:+.0f}\\%"]
+                md.append(f"| {ph} | {p} | {pr:.4f} | {m:.4f} | {100*(m-pr)/pr:+.0f}% |")
+            out.append(ph + " & " + " & ".join(cells) + r" \\")
+        open(os.path.join(TAB, "report_prediction.tex"), "w").write("\n".join(out) + "\n")
+        open(os.path.join(TAB, "prediction_vs_measurement.md"), "w").write("\n".join(md) + "\n")
+
+def report_errors():
+    f = "results/checks/checks.csv"
+    if not os.path.exists(f): return
+    last = {}
+    for r in csv.DictReader(open(f)):
+        if r["version"] == "seq" and r["theta"] == "0.5" and r["m"] == "16": last[r["graph"]] = r
+    out = []
+    for g in GRAPHS:
+        if g not in last: continue
+        r = last[g]
+        out.append(f"{SHORT[g]} & {float(r['beta_abs']):.1e} & {float(r['Fattr_rel']):.1e} & {float(r['Frep_rel']):.1e} & {float(r['Z_rel']):.1e}" + r" \\")
+    open(os.path.join(TAB, "report_errors.tex"), "w").write("\n".join(out) + "\n")
+
+def report_speedup_figure(host):
+    rows, med = latest_timings(host)
+    graphs = [g for g in GRAPHS if any(k[0] == g for k in med)]
+    ps = sorted({int(k[2]) for k in med})
+    fig, axes = plt.subplots(1, len(graphs), figsize=(7.2, 2.3), sharey=True)
+    for ax, g in zip(axes, graphs):
+        for ph, c in zip(["P", "attraction", "build", "walk", "total"], ["#9467bd", "#8c564b", "#e377c2", "#17becf", "black"]):
+            s = med[(g, "seq", "1", "dynamic", ph)][0]
+            ys = [max(s / med[(g, v, str(p), "dynamic", ph)][0] for v in VERS[1:]) for p in ps]
+            ax.plot(ps, ys, "o-", color=c, ms=3, lw=1.6 if ph == "total" else 1, label=ph)
+        ax.axhline(1, color="gray", lw=0.6)
+        ax.set_xscale("log", base=2); ax.set_xticks(ps); ax.set_xticklabels(ps); ax.set_title(SHORT[g], fontsize=9)
+        ax.set_xlabel("threads p", fontsize=8); ax.grid(alpha=0.3); ax.tick_params(labelsize=7)
+    axes[0].set_ylabel("speedup vs seq (best version)", fontsize=8)
+    axes[-1].legend(fontsize=6)
+    fig.tight_layout(); fig.savefig(os.path.join(FIG, f"speedup_{host}.pdf")); fig.savefig(os.path.join(FIG, f"speedup_{host}.png"), dpi=110)
+    plt.close(fig)
+
+if __name__ == "__main__":
+    for h in hosts:
+        report_tables(h); report_speedup_figure(h)
+    report_errors()

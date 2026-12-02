@@ -1,0 +1,3 @@
+busy P-conditional  per-thread s: min 0.1052 mean 0.1801 max 0.2549  imbalance max/mean 1.416
+busy attraction     per-thread s: min 0.1449 mean 0.2289 max 0.3129  imbalance max/mean 1.367
+busy walk           per-thread s: min 4.5697 mean 4.6140 max 4.6582  imbalance max/mean 1.010

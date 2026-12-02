@@ -1,0 +1,143 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1.7cm,top=1.5cm,bottom=1.7cm]{geometry}
+\usepackage{amsmath,booktabs,graphicx,xcolor,siunitx,microtype,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,skip=3pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\parskip}{2pt}
+\graphicspath{{../report_material/figures/}}
+\newcommand{\tab}[1]{\input{../report_material/tables/#1}}
+\title{\vspace{-1.2cm}\textbf{Seeing a graph: the t-SNE gradient with Barnes--Hut, in parallel}\\[2pt]
+\large Parallel \& Distributed Computer Systems 2026 --- Homework 1}
+\author{Michail Tsialis}
+\date{\vspace{-0.6cm}December 2026 \quad\textbullet\quad code and data: \url{https://github.com/MichailTsialis/Parallel-and-Distributed-Systems}}
+\begin{document}
+\maketitle
+\vspace{-0.4cm}
+
+\section{Approach}
+\textbf{What is computed.} For a graph with affinities $W$, $P$ is built once (per-node bisection on
+$\beta_i$ to perplexity $\min(u,d_i)$, then $p_{ij}=(p_{j|i}+p_{i|j})/2n$), and the gradient at the given
+$Y_0$ is $4(F^{\mathrm{attr}}-F^{\mathrm{rep}})$: an attraction along the edges, $O(\mathrm{nnz})$, and a
+repulsion among all pairs normalized by $Z$, made $\approx O(n\log n)$ by Barnes--Hut ($u=10$,
+$\theta=0.5$). All code is in C (\texttt{src/}): one file of per-item kernels shared by four versions
+(sequential, OpenMP, Pthreads, OpenCilk) that differ only in how items are distributed over threads.
+
+\textbf{Data structures.} $W$ and $P$ in CSR (64-bit row pointers, 32-bit column indices; $W$ is
+symmetric, so the CSC arrays of the file are its CSR arrays; $P$ shares the pattern). $Y$ stored point
+by point. The quadtree is an array of 32-byte nodes (center of mass, first point, count, first child,
+number of children, level), stored level by level, children contiguous; the points are copied in
+Morton order so that \emph{every cell is a contiguous range of points}.
+
+\textbf{$P$.} Per row, with $l_j=\log(w_j/\max w)\le 0$: $H(\beta)=\log S-\beta\sum p_jl_j$,
+$S=\sum e^{\beta l_j}$; start at $\beta=1$, double until bracketed, then bisect until $|H-\log u|<10^{-5}$.
+Uniform rows ($u\ge d_i$ or equal weights) get $1/d_i$, $\beta=0$, without search: both unweighted graphs
+are entirely uniform. For $p_{i|j}$ the entry $(j,i)$ is found by binary search in row $j$.
+
+\textbf{Attraction.} One pass per row: $A_{ij}=p_{ij}/(1+d_{ij}^2)$ computed on the fly and
+$\sum_j A_{ij}(y_i-y_j)$ accumulated, i.e.\ row $i$ of $(D-A)Y^{\mathsf T}$ without storing $A$.
+
+\textbf{Quadtree (adaptive, from Morton codes).} (1) bounding square; (2) each point gets a 42-bit
+Morton code (2$\times$21-bit grid coordinates interleaved); (3) LSD radix sort (4 passes of 11 bits:
+block histograms, exclusive scan, stable scatter); (4) nodes are created \emph{level by level}: a node with
+more than $m=16$ points is split into its non-empty quadrants by three binary searches in its sorted range;
+a prefix sum of the child counts places the next level. Depth is capped at 21 (com-Amazon's $Y_0$ has
+25{,}057 exactly duplicated points, which no split can separate). (5) Centers of mass bottom-up, level by
+level. \textbf{Walk}: per point, an explicit stack from the root; a cell is accepted if
+$\mathrm{diag}^2<\theta^2 d^2$ (cell \emph{diagonal}); otherwise a leaf adds its points one by one, skipping
+$y_i$, and an internal node pushes its children. A cell containing $y_i$ has $d\le\mathrm{diag}$, so it is
+never accepted for $\theta<1$; the self-term needs no other test. Forces are divided by $Z$ once at the
+end. The \textbf{direct sum} loops over all $j$ including $i$ (adding exactly 1 to $Z$) and subtracts 1:
+no branch, so it vectorizes.
+
+\textbf{Parallelization.} Every phase is a flat parallel loop: rows (conditional, then
+symmetrize after a barrier; attraction), points (codes, copy, walk), $p$ blocks (bounding box, radix
+histograms and scatter), the nodes of one tree level (split, fill, centers of mass), entries (scaling by
+$1/Z$, gradient). Serial parts: radix offsets ($2048p$ additions per pass), the per-level prefix sum,
+levels with $<1024$ nodes.
+\emph{OpenMP}: \texttt{parallel for} with \texttt{schedule(runtime)} (dynamic chunks of 64 or static,
+chosen at run time) for the irregular loops, \texttt{reduction(+:Z)}, min/max reductions, the radix sort in
+one parallel region with barriers and a \texttt{single} for the offsets.
+\emph{Pthreads}: a persistent pool ($p-1$ workers created once, released and joined by two barriers per
+job) and our own parallel-for: static blocks or dynamic chunks taken with an atomic fetch-and-add;
+partial sums in per-thread slots padded to 64 bytes (no false sharing).
+\emph{OpenCilk}: \texttt{cilk\_for} (recursive splitting with work stealing balances irregular loops
+without a schedule), a \texttt{cilk\_reducer} for $Z$, per-worker blocks for min/max and the histograms.
+
+\section{Correctness and accuracy}
+All four versions agree: $\beta$, $P$, $F^{\mathrm{attr}}$ bitwise; $F^{\mathrm{rep}}$ and $Z$ to
+$\le 2\cdot10^{-14}$ (only the order of the $Z$ sum changes). Cilksan found no races. With $\theta=0$ the
+tree walk reproduces the direct $O(n^2)$ sum to $10^{-14}$. Errors against the reference
+($\max|x-x_{\mathrm{ref}}|/\max|x_{\mathrm{ref}}|$; $\beta$: max absolute error):
+
+\begin{center}\small
+\begin{tabular}{lcccc}\toprule
+graph & $\beta$ (abs.) & $F^{\mathrm{attr}}$ & $F^{\mathrm{rep}}$ ($\theta=0.5$) & $Z$ \\\midrule
+\tab{report_errors.tex}
+\bottomrule\end{tabular}
+\end{center}
+The $\beta$ error of k49 ($1.2\cdot10^{-4}$, relative $4.5\cdot10^{-6}$) is the bisection tolerance; the
+unweighted graphs are exact. The reference itself (Barnes--Hut at $\theta=0.1$) is $1.2\cdot10^{-4}$ from
+the exact sum on k49, so our $F^{\mathrm{rep}}$ errors measure our own $\theta=0.5$ approximation.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.325\linewidth]{sweep_theta.pdf}\hfill
+\includegraphics[width=0.325\linewidth]{sweep_m.pdf}\hfill
+\includegraphics[width=0.325\linewidth]{crossover.pdf}
+\caption{Left: accuracy vs time as $\theta$ varies (error $\approx 0.036\,\theta^2$). Middle: leaf capacity:
+tree+walk time relative to the best $m$. Right: direct $O(n^2)$ sum vs Barnes--Hut on random subsets of k49;
+the lines cross at $n\approx 750$.}
+\label{fig:tree}
+\end{figure}
+
+\textbf{$\theta$, leaf size, direct sum (Fig.~\ref{fig:tree}).} The $F^{\mathrm{rep}}$ error grows as
+$\approx0.036\,\theta^2$ on both graphs ($10^{-4}$ at 0.1, $9\cdot10^{-3}$ at 0.5, $3.4\cdot10^{-2}$ at 0.9): a
+cell replaced by its center of mass has no dipole error, and the leading (quadrupole) term is of relative
+size $(r/d)^2<\theta^2$. Walk time falls 10--35$\times$ from $\theta=0.1$ to 0.9. The leaf capacity does
+not change the accuracy but the time: small $m$ means a deep tree with many cell visits (stack pop,
+criterion, random node access), large $m$ means long one-by-one sums in every opened leaf; the walk is
+flat for $m=8$--32 on both graphs and we chose $m=16$ (half the nodes of $m=8$). On full k49 Barnes--Hut
+(tree + centers + walk) takes 79\,ms against 1.91\,s for the direct sum, \textbf{24$\times$ faster} (29$\times$
+at $p=2$); the direct sum is faster only below $n\approx750$, where few cells are far enough to be accepted
+and the tree is overhead.
+
+\section{Performance}
+\textbf{Machine.} GitHub Codespace, Intel Xeon Platinum 8370C (2.8\,GHz), \textbf{2 vCPUs = 1 physical core
+with 2 hyperthreads}, 8\,GB; Ubuntu 24.04; gcc 13.3 (seq, OpenMP, Pthreads), OpenCilk 3.0 clang 19;
+\texttt{-O3 -march=native}. Times: \texttt{CLOCK\_MONOTONIC} per phase, file reading excluded, one warm-up
+then 10 repeats, median reported (min/max in \texttt{results/raw}). The shared host is noisy (10--40\%
+between batches), and $p=2$ means two hyperthreads of one core, so speedups are bounded by what
+hyperthreading gives; $p=4$ oversubscribes.
+
+\begin{table}[h]
+\centering\small
+\caption{Time per phase (ms, median of 10). seq at $p=1$, parallel versions at $p=2$ (dynamic
+schedule); speedup of the total vs seq.}
+\label{tab:phases}
+\begin{tabular}{llrrrrrrrr}\toprule
+version & $p$ & $P$ & attraction & build & centers & walk & gradient & total & speedup\\\midrule
+\tab{report_phases.tex}
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\linewidth]{speedup_codespaces-cdadf9.pdf}
+\caption{Speedup per phase vs threads (best of the three versions; $p=4$ oversubscribes the 2 hardware
+threads).}
+\label{fig:speedup}
+\end{figure}
+
+\input{analysis_text.tex}
+
+\section{Predict, then measure: coPapersDBLP}
+\input{prediction_text.tex}
+
+\section{One bug}
+\input{bug_text.tex}
+
+\section{Use of AI assistants}
+\input{ai_text.tex}
+
+\end{document}
