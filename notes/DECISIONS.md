@@ -53,3 +53,33 @@ What: accept a cell if diag^2 < theta^2 d^2 (no sqrt), diag of level l = sqrt(2)
 Self: a cell containing y_i has d <= diag, so it is never accepted for theta < 1; at leaves j = i
 is skipped. Direct sum: loop over all j including i (adds exactly 1 to Z), subtract 1: no branch,
 so the loop vectorizes.
+
+## 2026-12-02 — Parallel structure common to the three models  (commit 32acd55)
+What: same per-item kernels (core.h) in all versions; parallel loops over rows (P: two loops,
+conditional then symmetrize, separated by a barrier/sync), rows (attraction), points (codes,
+copies, walk), blocks (bounding box, radix sort), nodes of one tree level (split, fill, COM),
+entries (gradient, scaling by 1/Z). Sequential: the per-level prefix sum of child counts and the
+radix offsets (2048 x blocks), both tiny.
+Why: one decomposition, three expressions of it: differences between models are then due to the
+runtime (scheduling, overhead), which is what the comparison should show.
+Levels with < 1024 nodes run serially in all models (PAR_MIN): a parallel loop costs
+microseconds to start, more than splitting a few nodes.
+
+## 2026-12-02 — OpenMP: schedule(runtime) for irregular loops, default dynamic,64  (commit 32acd55)
+Irregular loops (P rows, attraction rows, walk) use schedule(runtime) set from -s/-c, so the
+static vs dynamic comparison needs no recompilation. Regular loops: static. Z: reduction(+).
+Radix sort in one parallel region with barriers; each thread swaps its own copy of the
+source/destination pointers (no shared write).
+
+## 2026-12-02 — Pthreads: persistent pool + own parallel-for  (commit 32acd55)
+p-1 workers created once, released per job by a barrier (bar_go) and joined by another
+(bar_done); main thread is thread 0. pfor: static blocks or dynamic chunks from an atomic
+counter (relaxed fetch_add). Z and the bounding box: per-thread accumulators padded to 64 bytes
+(no false sharing), combined by thread 0 after the join.
+Why: creating threads per parallel loop would cost ~20-50 us x ~50 loops per gradient (tree
+levels), comparable to build/COM times of k49 (2-3 ms).
+
+## 2026-12-02 — OpenCilk: cilk_for everywhere, reducer for Z, blocks for min/max and sort  (commit 32acd55)
+Work stealing balances irregular loops; no schedule choice. Z: cilk_reducer(zero, add). Bounding
+box and radix histograms: one block per worker in a cilk_for, combined serially (B = p).
+Number of workers: CILK_NWORKERS, enforced by re-exec (see BUGS).

@@ -56,3 +56,16 @@ Explanation:   work per point (cells + points) Amazon/k49 = 746/580 = 1.29; time
                Max/mean per point ~1.4-2.4: moderate imbalance between points -> dynamic schedule.
 Evidence:      MEASURED (counters, ratio); GUESS (cache part of the 5%).
 Follow-up:     none planned for the 5% (within run-to-run spread).
+
+## 2026-12-02 13:40 — Agreement of the four versions; race checks   (commit 32acd55)
+Question:      do OpenMP, Pthreads, OpenCilk reproduce the sequential output?
+Setup:         k49 and com-Amazon, p = 1, 2, 3, 3 repeats, --agree with results/outputs/<graph>.mat
+Result:        beta and Fattr identical (0 difference); Frep and Z differ by <= 1.9e-14 relative
+               (k49), <= 2.3e-15 (Amazon). Cilk p=1 and OpenMP/Pthreads static order: 0 difference.
+               Cilksan (OpenCilk race detector): 0 races on the full k49 pipeline and on the
+               --subset 3000 repulsion path. ThreadSanitizer could not run in this container
+               (needs vm.mmap_rnd_bits lowered; not permitted) -> not done.
+Explanation:   only the summation order of Z (reduction over threads) changes; beta, P, Fattr are
+               computed per row by the same code, so they are bitwise identical.
+Evidence:      MEASURED
+Follow-up:     ThreadSanitizer on a machine where it runs (optional).

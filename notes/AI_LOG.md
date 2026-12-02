@@ -18,3 +18,10 @@ user directing. Entries below: what was generated, and what was wrong or had to 
   simple loop interleave (`morton2`). Never ran.
 - Compiler warnings (misleading indentation of one-line ifs) fixed.
 - First push failed: codespace token cannot write to the user's repository (403).
+
+## 2026-12-02 — Parallel versions (omp.c, pth.c, cilk.c)
+- Generated all three. Two bugs of mine, both caught by checks (details in BUGS.md):
+  Pthreads p=1 used uninitialized barriers (SIGFPE); OpenCilk set CILK_NWORKERS too late, so p was
+  ignored. The second would have silently corrupted all OpenCilk speedups.
+- Tried to lower vm.mmap_rnd_bits with sudo to run ThreadSanitizer; blocked by the permission
+  policy; left undone.

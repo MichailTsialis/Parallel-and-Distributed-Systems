@@ -62,4 +62,35 @@ adds exactly 1 to Z and 0 to the force), then subtract 1; the loop has no branch
 grad_i = 4 (F_attr_i - F_rep_i), elementwise.
 
 ## Parallelization
-(filled in stage 6, one subsection per model)
+The same decomposition in all three models (the per-item kernels are shared):
+
+| phase | parallel loop over | load per item | sequential part |
+|---|---|---|---|
+| P, conditional | rows | O(d_i x bisection steps); 0 search for uniform rows | - |
+| P, symmetrize | rows (after a barrier) | O(d_i log d_j) | - |
+| attraction | rows | O(d_i) | - |
+| build: bounding box | p blocks of points | n/p | combine p partial min/max |
+| build: Morton codes | points | O(1) | - |
+| build: radix sort, 4 passes | p blocks | n/p | offsets: 2048 x p additions per pass |
+| build: copy sorted points | points | O(1) | - |
+| build: each level | nodes of the level (2 loops) | O(log count) | prefix sum of child counts |
+| centers of mass | nodes of a level, bottom-up | <= m points or <= 4 children | levels < 1024 nodes |
+| walk | points (Morton order) | cells visited + leaf points (varies) | 1/Z scaling is parallel too |
+| gradient | entries | O(1) | - |
+
+Irregular loops (P, attraction, walk) need load balancing: degrees range from 1 to 3,299
+(coPapersDBLP), and walks differ in length (max/mean ~1.4-2.4 points per walk).
+
+- **OpenMP**: `parallel for` with `schedule(runtime)` for the irregular loops (static blocks or
+  dynamic chunks of 64, chosen at run time), `schedule(static)` otherwise; `reduction(+:Z)`,
+  `reduction(min/max)` for the bounding box; the radix sort runs in one parallel region with
+  barriers and a `single` for the offsets; `if (nl >= 1024)` keeps small tree levels serial.
+- **Pthreads**: a persistent pool (p-1 workers created once; the main thread is thread 0), one
+  barrier to start a job and one to finish it, and our own parallel-for: static blocks, or
+  dynamic chunks taken with an atomic fetch-and-add on a shared counter. Sums use per-thread
+  slots padded to a 64-byte cache line (no false sharing), added by thread 0 afterwards. The
+  radix sort is one job with three internal barriers per pass.
+- **OpenCilk**: `cilk_for` (recursive splitting and work stealing balance the irregular loops
+  with no schedule parameter), a `cilk_reducer` for Z, explicit per-worker blocks for the
+  bounding box and radix histograms. The worker count is set with CILK_NWORKERS (the program
+  restarts itself if needed, because the runtime reads it before main).
