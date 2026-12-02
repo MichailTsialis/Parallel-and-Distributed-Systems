@@ -1,0 +1,10 @@
+seq k49_norm_10NN p=1 n=38547 edges=309079 theta=0.5 m=16 nodes=7483 levels=10
+  tree: 5547 leaves, mean 6.9 points/leaf, max 16, 0 leaves over capacity (at max depth)
+  P          median   0.166734 s  (min 0.166734, max 0.166734)
+  attraction median   0.001520 s  (min 0.001520, max 0.001520)
+  build      median   0.002634 s  (min 0.002634, max 0.002634)
+  com        median   0.000104 s  (min 0.000104, max 0.000104)
+  walk       median   0.065291 s  (min 0.065291, max 0.065291)
+  gradient   median   0.000266 s  (min 0.000266, max 0.000266)
+  total      median   0.236548 s  (min 0.236548, max 0.236548)
+  vs reference: beta max abs err 1.221e-04 (rel 4.527e-06), Fattr 1.288e-05, Frep 9.119e-03, Z 5.024e-03 (Z = 73753122.78, ref 74125562.42)

@@ -1,0 +1,3 @@
+datetime,commit,graph,version,p,theta,m,beta_abs,beta_rel,Fattr_rel,Frep_rel,Z_rel,direct_Frep_rel,direct_Z_rel,Z
+2026-12-02T13:27:18,03c1179,k49_norm_10NN,seq,1,0.5,16,1.221e-04,4.527e-06,1.288e-05,9.119e-03,5.024e-03,nan,nan,73753122.776
+2026-12-02T13:27:19,03c1179,com-Amazon,seq,1,0.5,16,0.000e+00,0.000e+00,3.441e-15,8.130e-03,4.846e-03,nan,nan,7455225599.75

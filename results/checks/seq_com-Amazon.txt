@@ -1,0 +1,10 @@
+seq com-Amazon p=1 n=334863 edges=925872 theta=0.5 m=16 nodes=63407 levels=22
+  tree: 46867 leaves, mean 7.1 points/leaf, max 50, 11 leaves over capacity (at max depth)
+  P          median   0.085737 s  (min 0.085737, max 0.085737)
+  attraction median   0.009779 s  (min 0.009779, max 0.009779)
+  build      median   0.028790 s  (min 0.028790, max 0.028790)
+  com        median   0.001062 s  (min 0.001062, max 0.001062)
+  walk       median   0.833004 s  (min 0.833004, max 0.833004)
+  gradient   median   0.002341 s  (min 0.002341, max 0.002341)
+  total      median   0.960714 s  (min 0.960714, max 0.960714)
+  vs reference: beta max abs err 0.000e+00 (rel 0.000e+00), Fattr 3.441e-15, Frep 8.130e-03, Z 4.846e-03 (Z = 7455225600, ref 7491529171)
