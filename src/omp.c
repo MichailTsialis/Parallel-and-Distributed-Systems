@@ -9,32 +9,62 @@
  */
 #include "kernels.h"
 #include <omp.h>
+#include <stdio.h>
 
 const char *VERSION_NAME = "openmp";
+
+/* Load-imbalance diagnostic (only if the environment has TSNE_BUSY=1): every
+ * thread measures the time it spends inside the irregular loops (P rows,
+ * attraction rows, walk); the loops use `nowait` so that the time of a thread
+ * that finishes early is not hidden by the barrier. Printed at exit as
+ * min / mean / max over threads, plus max/mean = the imbalance. */
+static int BUSY = 0;
+static double busy[3][256]; /* [loop][thread]; summed over repeats */
+static const char *busy_name[3] = {"P-conditional", "attraction", "walk"};
+#define BUSY_BEGIN double tb_ = BUSY ? omp_get_wtime() : 0
+#define BUSY_END(L) if (BUSY) busy[L][omp_get_thread_num()] += omp_get_wtime() - tb_
 #define PAR_MIN 1024 /* below this many items, loops over tree nodes run serially */
 
 void par_init(int p, int sched, int chunk) {
   omp_set_num_threads(p);
+  BUSY = getenv("TSNE_BUSY") && atoi(getenv("TSNE_BUSY")) && p <= 256;
   if (chunk <= 0) chunk = sched == SCHED_STATIC ? 0 : 64;
   omp_set_schedule(sched == SCHED_STATIC ? omp_sched_static : omp_sched_dynamic, chunk);
 }
-void par_finish(void) {}
+void par_finish(void) {
+  if (!BUSY) return;
+  const int p = omp_get_max_threads();
+  for (int L = 0; L < 3; L++) {
+    double mn = 1e300, mx = 0, sum = 0;
+    for (int t = 0; t < p; t++) { mn = fmin(mn, busy[L][t]); mx = fmax(mx, busy[L][t]); sum += busy[L][t]; }
+    fprintf(stderr, "busy %-14s per-thread s: min %.4f mean %.4f max %.4f  imbalance max/mean %.3f\n",
+            busy_name[L], mn, sum / p, mx, mx / (sum / p));
+  }
+}
 
 void compute_P(const csr_t *W, double u, double *pc, double *P, double *beta) {
   const int64_t n = W->n;
 #pragma omp parallel
   {
-#pragma omp for schedule(runtime)
+    BUSY_BEGIN;
+#pragma omp for schedule(runtime) nowait
     for (int64_t i = 0; i < n; i++) beta[i] = row_conditional(W, i, u, pc);
-    /* implicit barrier: every p_{j|i} exists before anyone symmetrizes */
+    BUSY_END(0);
+#pragma omp barrier
+    /* barrier: every p_{j|i} exists before anyone symmetrizes */
 #pragma omp for schedule(runtime)
     for (int64_t i = 0; i < n; i++) row_symmetrize(W, i, pc, P);
   }
 }
 
 void attraction(const csr_t *Pm, const double *Y, double *F) {
-#pragma omp parallel for schedule(runtime)
-  for (int64_t i = 0; i < Pm->n; i++) attr_row(Pm, Y, i, F);
+#pragma omp parallel
+  {
+    BUSY_BEGIN;
+#pragma omp for schedule(runtime) nowait
+    for (int64_t i = 0; i < Pm->n; i++) attr_row(Pm, Y, i, F);
+    BUSY_END(1);
+  }
 }
 
 void tree_build(tree_t *T, const double *Y, int64_t n, int m) {
@@ -122,7 +152,8 @@ double bh_repulsion(const tree_t *T, double theta, double *Frep, int64_t *stats)
   double Z = 0.0;
 #pragma omp parallel
   {
-#pragma omp for schedule(runtime) reduction(+ : Z)
+    BUSY_BEGIN;
+#pragma omp for schedule(runtime) reduction(+ : Z) nowait
     for (int64_t k = 0; k < n; k++) {
       double rx, ry;
       const int32_t i = T->perm[k];
@@ -130,7 +161,9 @@ double bh_repulsion(const tree_t *T, double theta, double *Frep, int64_t *stats)
       Frep[2 * i] = rx;
       Frep[2 * i + 1] = ry;
     }
-    /* implicit barrier: Z is complete here */
+    BUSY_END(2);
+#pragma omp barrier
+    /* barrier: with nowait, the reduction into Z is complete only after it */
     const double iz = 1.0 / Z;
 #pragma omp for schedule(static)
     for (int64_t i = 0; i < 2 * n; i++) Frep[i] *= iz;
