@@ -141,8 +141,8 @@ int main(int argc, char **argv) {
   /* subset mode: only the repulsion, on nr points */
   int64_t nr = n;
   double *Yr = S.Y0;
-  if (subset > 0 && subset < n) {
-    nr = subset;
+  if (subset > 0) {
+    nr = subset < n ? subset : n;
     int32_t *idx = malloc(n * sizeof *idx);
     for (int64_t i = 0; i < n; i++) idx[i] = (int32_t)i;
     uint64_t s = 1; /* fixed seed: xorshift64, partial Fisher-Yates */
